@@ -1,12 +1,11 @@
 """Internshala listings, scraped with Scrapling (adaptive selectors).
 
-Listing pages give title/company/location; the JD is fetched from each
-job's detail page, but only for jobs that are new and pass the title filter.
+Listing pages give title/company/location/posted. Detail pages are not fetched.
 """
 import re
 
 from core.models import Job
-from core.scrape import get_page, select, first_text, page_text
+from core.scrape import get_page, select, first_text
 
 BASE = "https://internshala.com"
 CARD_SELECTORS = ["div.individual_internship[internshipid]", "div.individual_internship",
@@ -83,16 +82,3 @@ def fetch(cfg, ctx):
             raise RuntimeError("; ".join(errors[:2]))
     return jobs
 
-
-def enrich(job: Job, cfg):
-    """Fetch the detail page for the JD (and fill gaps)."""
-    page = get_page(job.url, cfg.get("request_delay", 1.5))
-    job.description = page_text(page, ["div.internship_details", "div.detail_view",
-                                       "div#details_container", "div.text-container", "main"])
-    if not job.location:
-        job.location = first_text(page, LOCATION_SEL)
-    if not job.company:
-        job.company = first_text(page, COMPANY_SEL)
-    m = re.search(r"Posted\s+([^\n]{1,30}ago|today|just now)", job.description, re.I)
-    if m:
-        job.posted_at = m.group(1)

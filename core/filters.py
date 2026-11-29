@@ -7,7 +7,12 @@ _YEARS_RE = re.compile(
     r"(\d{1,2})\s*(?:\+|-|–|—|to)?\s*(\d{1,2})?\s*\+?\s*(?:years?|yrs?)",
     re.I,
 )
-_FRESHER_RE = re.compile(r"\bfreshers?\b|\b0\s*(?:-|–|to)\s*[12]\s*(?:years?|yrs?)|entry[- ]level|new grad", re.I)
+_FRESHER_RE = re.compile(
+    r"\bfreshers?\b|\b0\s*(?:-|–|to)\s*[12]\s*(?:years?|yrs?)|\b0\s*\+?\s*(?:years?|yrs?)|entry[- ]level|"
+    r"new grads?\b|recent grad|graduates? (?:welcome|can apply)|no (?:prior )?experience (?:required|needed)|"
+    r"final[- ]year|\b20\d\d (?:batch|graduates|pass[- ]?outs?)\b|campus hir", re.I)
+# Titles that are entry level by definition
+_ENTRY_TITLE_RE = re.compile(r"\b(?:associate|junior|jr\.?|trainee|graduate|fresher|entry[- ]level|apm|intern(?:ship)?)\b", re.I)
 _INTERN_RE = re.compile(r"\bintern(ship)?s?\b|\btrainee\b|\bapprentice", re.I)
 _PPO_RE = re.compile(r"\bppo\b|pre[- ]placement offer", re.I)
 
@@ -28,10 +33,16 @@ def categorize(title: str, cfg: dict) -> str:
     return ""
 
 
-def years_from_field(exp: str) -> int | None:
-    """Experience fields like '3-8 Yrs', '0-1 years', '2+ years' (no context needed)."""
+def year_range(exp: str) -> tuple[int | None, int | None]:
+    """Experience fields like '3-8 Yrs', '0-1 years', '2+ years' -> (min, max). No context needed."""
     m = re.search(r"(\d{1,2})\s*(?:\+|-|–|to)?\s*(\d{1,2})?\s*\+?\s*(?:years?|yrs?)", exp or "", re.I)
-    return int(m.group(1)) if m else None
+    if not m:
+        return None, None
+    return int(m.group(1)), int(m.group(2)) if m.group(2) else None
+
+
+def years_from_field(exp: str) -> int | None:
+    return year_range(exp)[0]
 
 
 def min_years_required(text: str) -> int | None:
@@ -86,10 +97,17 @@ def posted_date(text: str):
     return None
 
 
+_REMOTE = ("remote", "anywhere", "work from home")
+_FOREIGN_RE = re.compile(r"\b(US|USA|United States|UK|GB|Canada|EU|Europe|Singapore|UAE)\b")
+
+
 def location_ok(location: str, cfg: dict) -> bool:
     if not location or not location.strip():
         return True
-    return _has_any(location, cfg["allowed_locations"])
+    if _has_any(location, [l for l in cfg["allowed_locations"] if l not in _REMOTE]):
+        return True
+    # "Remote (US)" is not remote for us
+    return _has_any(location, _REMOTE) and not _FOREIGN_RE.search(location)
 
 
 def evaluate(job: Job, cfg: dict) -> tuple[bool, str]:
@@ -116,19 +134,20 @@ def evaluate(job: Job, cfg: dict) -> tuple[bool, str]:
 
     jt = job_type(job)
     exp_text = f"{job.experience} {job.description}"
-    yrs = years_from_field(job.experience)
+    yrs, top = year_range(job.experience)
     if yrs is None:
         yrs = min_years_required(job.description)
-    if yrs is not None and yrs > cfg.get("max_min_years", 2):
+    if yrs is not None and yrs > cfg.get("max_min_years", 1):
         return False, f"needs {yrs}+ yrs"
+    if top is not None and top > cfg.get("max_max_years", 5):
+        return False, f"range goes up to {top} yrs"
 
-    # A plain "Product Manager" full-time title is only kept if the JD
-    # explicitly signals fresher / entry level.
-    if jt == "Full-time (Entry)" and cat == "Product" and re.fullmatch(
-        r"\s*(product manager)\s*", title.lower().split("-")[0].split("(")[0]
-    ):
-        if not _FRESHER_RE.search(exp_text) and not (yrs is not None and yrs <= 1):
-            return False, "PM role without entry-level signal"
+    # Full-time roles must show they're meant for freshers: fresher wording,
+    # an entry-level title, a known low experience number, or a fresher-only site.
+    if jt == "Full-time (Entry)" and cfg.get("require_fresher_signal", True) and not (
+            _FRESHER_RE.search(exp_text) or _ENTRY_TITLE_RE.search(title) or yrs is not None
+            or job.source in cfg.get("fresher_sources", [])):
+        return False, "no fresher signal"
 
     job.category = cat
     job.job_type = jt

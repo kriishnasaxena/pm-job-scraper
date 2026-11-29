@@ -20,7 +20,7 @@ def keep(job):
 
 
 def test_keeps_target_roles():
-    for t in ["Product Intern", "Associate Product Manager", "APM - Payments", "Product Analyst",
+    for t in ["Product Intern", "Associate Product Manager", "APM - Payments", "Junior Product Analyst",
               "Growth Intern", "Growth Marketing Associate", "Founder's Office Intern",
               "Business Analyst Intern", "Product Management Intern (6 months)"]:
         assert keep(J(t)), t
@@ -49,6 +49,9 @@ def test_location():
     assert keep(J("Product Intern", loc="Remote"))
     assert keep(J("Product Intern", loc=""))
     assert not keep(J("Product Intern", loc="San Francisco, CA"))
+    assert not keep(J("Product Intern", loc="Remote (San Francisco, CA, US; New York, NY, US)"))
+    assert keep(J("Product Intern", loc="Remote (IN)"))
+    assert keep(J("Product Intern", loc="Remote (US) / Bengaluru, KA, IN"))
 
 
 def test_types():
@@ -133,7 +136,27 @@ def test_row_shape():
     j = J("Product Intern", desc="<p>Hello</p>"); keep(j)
     row = j.to_row("id1", "dk")
     assert len(row) == len(COLUMNS) and row[COLUMNS.index("Status")] == "New"
-    assert row[COLUMNS.index("Full JD")] == "Hello"
+    assert "Hello" not in row and "Full JD" not in COLUMNS          # JDs never reach the sheet
+    assert row[COLUMNS.index("Apply link")] == "https://x.com/1"
+
+
+def test_fresher_check():
+    # full-time with nothing saying it's for freshers -> dropped
+    assert not keep(J("Product Analyst"))
+    assert not keep(J("Product Manager", desc="Own the roadmap."))
+    assert not keep(J("Growth Marketing Manager", desc="Drive growth."))
+    # fresher wording, entry title, or a low number -> kept
+    assert keep(J("Product Analyst", desc="Open to 2026 batch graduates"))
+    assert keep(J("Product Analyst", experience="0-1 Yrs"))
+    assert keep(J("Associate Product Manager"))
+    assert keep(J("Product Manager", experience="Any (new grads ok)"))
+    # too many years, or a range that runs high
+    assert not keep(J("Product Analyst", experience="2-4 Yrs"))
+    assert not keep(J("Associate Product Manager", experience="1-10 yrs"))
+    assert not keep(J("Product Analyst", desc="Minimum 2 years of work experience in product"))
+    # interns don't need a signal; fresher-only sites count as one
+    assert keep(J("Product Intern"))
+    j = J("Business Analyst"); j.source = "Internshala"; assert keep(j)
 
 
 def test_max_age():
@@ -208,3 +231,47 @@ def test_unstop_parse(monkeypatch):
     assert len(jobs) == 1 and jobs[0].company == "Acme" and jobs[0].posted_at == today
     assert jobs[0].experience == "0-1 yrs" and keep(jobs[0]) and jobs[0].job_type == "Intern"
     assert len(calls) == 2      # stopped after the empty page
+
+
+def test_dedupe_posts_and_titles():
+    assert normalize_url("https://www.linkedin.com/posts/priya-s_hiring-activity-7260001112223334445-AbCd?utm_source=share") \
+        == normalize_url("https://www.linkedin.com/feed/update/urn:li:activity:7260001112223334445/")
+    assert normalize_url("https://twitter.com/acme/status/1855") == normalize_url("https://x.com/acme/status/1855?s=20")
+    assert dup_key("Acme", "Product Intern - Bangalore") == dup_key("Acme", "Product Internship (Remote)")
+    assert dup_key("Acme", "Product Analyst - Payments") != dup_key("Acme", "Product Analyst - Lending")
+
+
+def test_posts_to_job():
+    from sources.posts import to_job, how_to_apply
+    hit = {"title": "Priya Sharma on LinkedIn: We're hiring a Product Intern at Zepto!",
+           "link": "https://www.linkedin.com/posts/priya_hiring-activity-7260001112223334445-x",
+           "snippet": "Location: Bengaluru. Freshers welcome. Send your resume to hiring@zepto.in with subject PI. "
+                      "Apply here: https://forms.gle/abc123", "date": "3 hours ago"}
+    j = to_job(hit, "LinkedIn post", CFG)
+    assert j and j.company == "Zepto" and j.location == "Bengaluru" and j.extra["role"] == "Product Intern"
+    assert j.apply_link == "https://forms.gle/abc123" and "hiring@zepto.in" in j.how_to_apply
+    assert keep(j) and j.category == "Product"
+
+    # no link: instructions only
+    link, how = how_to_apply("Hiring a Growth Intern in Mumbai. DM me your resume or comment 'interested'.")
+    assert link == "" and "DM me" in how
+
+    # not a job: someone announcing they joined
+    assert to_job({**hit, "title": "Excited to share that I joined Zepto as a Product Intern in Bengaluru"}, "x", CFG) is None
+    # senior role in a post is still dropped by the normal filter
+    sr = to_job({**hit, "title": "We're hiring a Senior Product Manager in Bengaluru", "snippet": ""}, "x", CFG)
+    assert sr is None or not keep(sr)
+
+
+def test_yc_parse():
+    import json
+    from scrapling.parser import Selector
+    from sources.yc import parse
+    data = {"props": {"jobPostings": [
+        {"title": "Product Analyst", "url": "/companies/acme/jobs/AbC-product-analyst", "companyName": "Acme",
+         "location": "Bengaluru, KA, IN", "minExperience": "Any (new grads ok)", "type": "Full-time", "createdAt": "2 days"}]}}
+    page = Selector(f"<div data-page='{json.dumps(data)}'></div>", url="https://www.ycombinator.com/jobs")
+    [j] = parse(page)
+    assert (j.company, j.location, j.url) == ("Acme", "Bengaluru, KA, IN",
+                                              "https://www.ycombinator.com/companies/acme/jobs/AbC-product-analyst")
+    assert keep(j)

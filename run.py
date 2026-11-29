@@ -5,6 +5,7 @@
   python run.py --group all
   python run.py --dry-run             # no Google creds needed; writes ./out/*.csv
   python run.py --only internshala    # run a single source
+  python run.py --only posts          # LinkedIn/X/Reddit hiring posts (needs SERPER_API_KEY)
 """
 import argparse
 import importlib
@@ -30,11 +31,12 @@ SOURCE_MODULES = {
     "instahyre": "sources.instahyre",
     "cutshort": "sources.cutshort",
     "wellfound": "sources.wellfound",
+    "posts": "sources.posts",
 }
 
 
 def title_prefilter(job, cfg):
-    """Cheap check before fetching detail pages: title/seniority/category only."""
+    """Cheap title/seniority/category check before the full filter."""
     from core.filters import categorize, _has_any
     t = job.title or ""
     return bool(t.strip()) and not _has_any(t, cfg["exclude_titles"]) \
@@ -73,7 +75,7 @@ def main():
         def _keep(row):
             j = Job(company=row.get("Company", ""), title=row.get("Role", ""), url=row.get("Apply link", ""),
                     source=row.get("Source", ""), location=row.get("Location", ""),
-                    description=row.get("Full JD", ""), posted_at=row.get("Posted on", ""),
+                    posted_at=row.get("Posted on", ""),
                     experience=row.get("Exp", ""))
             if not j.experience:   # Naukri URLs carry experience: ...-3-to-8-years-...
                 import re
@@ -95,7 +97,7 @@ def main():
             continue
 
         mod = importlib.import_module(mod_path)
-        ctx = {"store": store, "backfill": args.backfill}
+        ctx = {"store": store, "backfill": args.backfill, "forced": bool(args.only)}
         t0 = time.time()
         fetched = kept = new = 0
         rows = []
@@ -105,28 +107,22 @@ def main():
             jobs = mod.fetch(cfg, ctx)
             fetched = len(jobs)
 
-            # 1) title-level filter + dedupe BEFORE any detail-page requests
+            # 1) title-level filter + dedupe
             candidates = []
             for j in jobs:
                 if not j.url or not title_prefilter(j, cfg):
                     continue
-                jid, dk = job_id(j.url), dup_key(j.company, j.title)
-                if jid in seen_ids or dk in seen_dups:
+                jid = job_id(j.url)
+                # same company + role, or the same apply link shared in several posts
+                keys = {dup_key(j.company, j.extra.get("role") or j.title)}
+                if j.apply_link:
+                    keys.add("apply:" + job_id(j.apply_link))
+                if jid in seen_ids or keys & seen_dups:
                     continue
-                seen_ids.add(jid); seen_dups.add(dk)   # also dedupes within this run
-                candidates.append((j, jid, dk))
+                seen_ids.add(jid); seen_dups |= keys   # also dedupes within this run
+                candidates.append((j, jid, " ".join(sorted(keys))))
 
-            # 2) fetch JDs for sources that need it (bounded per run)
-            if hasattr(mod, "enrich"):
-                limit = sc.get("max_detail_pages", 20)
-                for j, _, _ in candidates[:limit]:
-                    try:
-                        mod.enrich(j, cfg)
-                    except Exception as e:
-                        ctx.setdefault("warnings", []).append(f"detail {j.url}: {e}")
-                candidates = candidates[:limit]
-
-            # 3) full filter (experience, location, entry-level checks)
+            # 2) full filter (experience, location, entry-level checks)
             per_company = Counter()
             for j, jid, dk in candidates:
                 ok, _reason = evaluate(j, cfg)

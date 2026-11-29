@@ -83,8 +83,12 @@ exclude_titles:
   - developer
   - designer
 
-# Drop jobs whose JD asks for more than this many years (minimum of the range).
-max_min_years: 2
+# Fresher check
+max_min_years: 1              # drop jobs asking for more than this (the low end of "1-3 yrs")
+max_max_years: 5              # drop wide ranges like "1-10 yrs" or "3-8 yrs" (the high end)
+require_fresher_signal: true  # full-time roles need fresher wording, an entry title
+                              # (associate/junior/trainee/APM), or a known low experience number
+fresher_sources: [Internshala]  # sites that only list fresher roles
 
 # Only keep jobs posted within this many days (jobs with no date are kept).
 max_age_days: 14
@@ -132,7 +136,7 @@ sources:
     location: India
     hours_old: 3              # hourly runs look back 3h; manual runs look back max_age_days
     results_per_term: 25
-    linkedin_fetch_description: true
+    linkedin_fetch_description: true   # JD text is read only to check experience; never saved
     search_terms:
       - product intern
       - product management intern
@@ -145,7 +149,6 @@ sources:
   internshala:
     enabled: true
     group: fast
-    max_detail_pages: 25      # JD pages fetched per run (only for new jobs)
     urls:
       - https://internshala.com/internships/product-management-internship/
       - https://internshala.com/internships/business-analytics-internship/
@@ -156,7 +159,6 @@ sources:
   yc:
     enabled: true
     group: fast
-    max_detail_pages: 15
     urls:
       - https://www.ycombinator.com/jobs/role/product-manager
       - https://www.ycombinator.com/jobs/role/operations
@@ -187,6 +189,22 @@ sources:
       - https://wellfound.com/role/r/product-manager
       - https://wellfound.com/role/l/product-analyst/india
       - https://wellfound.com/role/l/growth-marketing-manager/india
+  posts:                      # hiring posts in LinkedIn feed, X and Reddit (via Serper search)
+    enabled: true
+    group: fast
+    every_hours: 3            # each run uses ~6 searches; Serper's free tier is 2,500 total
+    time_filter: qdr:d        # Google "past 24 hours" (qdr:w = past week)
+    sites: [linkedin, x, reddit]
+    max_post_pages: 15        # public LinkedIn post pages read per run for the full text
+    role_terms:
+      - product intern
+      - associate product manager
+      - product analyst
+      - product management intern
+      - growth intern
+      - founder's office
+      - apm
+      - growth analyst
 
 # Polite delay between requests to the same site (seconds)
 request_delay: 1.5
