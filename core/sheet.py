@@ -35,7 +35,7 @@ class SheetStore:
                 "If you can't share it outside your college account, make a copy from your "
                 "personal Gmail, share that copy instead, and update the SHEET_ID secret.\n"
                 f"(Google said: {str(e)[:120]})") from None
-        self.jobs = self._tab("Jobs", COLUMNS)
+        self.jobs = self._migrate_jobs(self._tab("Jobs", None))
         self.companies = self._tab("Companies", COMPANY_HEADERS)
         self.health = self._tab("Health", HEALTH_HEADERS)
 
@@ -44,15 +44,31 @@ class SheetStore:
         try:
             ws = self.sh.worksheet(name)
         except gspread.WorksheetNotFound:
-            ws = self.sh.add_worksheet(name, rows=1000, cols=len(headers))
-        if ws.row_values(1)[: len(headers)] != headers:
+            ws = self.sh.add_worksheet(name, rows=1000, cols=len(headers or COLUMNS))
+        if headers and ws.row_values(1)[: len(headers)] != headers:
             ws.update(values=[headers], range_name="A1")
+        return ws
+
+    def _migrate_jobs(self, ws):
+        """Old sheets had JD columns and no 'How to apply'. Move whole columns so
+        existing rows (and your Status/Notes) stay lined up."""
+        hdr = ws.row_values(1)
+        for old in ("Full JD", "JD summary"):
+            if old in hdr:
+                ws.delete_columns(hdr.index(old) + 1)
+                hdr.remove(old)
+        if "How to apply" not in hdr and "Apply link" in hdr:
+            at = hdr.index("Apply link") + 2          # 1-based, right after Apply link
+            ws.insert_cols([["How to apply"]], col=at)
+            hdr.insert(at - 1, "How to apply")
+        if hdr[: len(COLUMNS)] != COLUMNS:
+            ws.update(values=[COLUMNS], range_name="A1")
         return ws
 
     # ---------- jobs ----------
     def seen(self) -> tuple[set, set]:
         ids = set(v for v in self.jobs.col_values(ID_COL)[1:] if v)
-        dups = set(v for v in self.jobs.col_values(DUP_COL)[1:] if v)
+        dups = set(k for v in self.jobs.col_values(DUP_COL)[1:] for k in v.split())
         return ids, dups
 
     def add_jobs(self, rows: list[list]):
@@ -124,13 +140,17 @@ class LocalStore:
         self.out_dir = out_dir
         self.companies_csv = companies_csv
         self.jobs_csv = os.path.join(out_dir, "jobs.csv")
+        if os.path.exists(self.jobs_csv):              # old column layout -> start fresh
+            with open(self.jobs_csv, newline="", encoding="utf-8") as f:
+                if next(csv.reader(f), []) != COLUMNS:
+                    os.replace(self.jobs_csv, self.jobs_csv + ".old")
 
     def seen(self):
         ids, dups = set(), set()
         if os.path.exists(self.jobs_csv):
             with open(self.jobs_csv, newline="", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
-                    ids.add(r["ID"]); dups.add(r["Dup key"])
+                    ids.add(r["ID"]); dups.update(r["Dup key"].split())
         return ids, dups
 
     def add_jobs(self, rows):

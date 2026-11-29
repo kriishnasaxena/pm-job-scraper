@@ -6,3 +6,4 @@ state/
 .env
 *service-account*.json
 credentials*.json
+.venv/

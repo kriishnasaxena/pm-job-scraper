@@ -1,0 +1,161 @@
+"""Hiring posts from LinkedIn feed posts, X (Twitter) and Reddit.
+
+None of these can be read without logging in, so we search Google for
+recent public posts through Serper (serper.dev, free key, env SERPER_API_KEY).
+Each hit becomes a Job only if it reads like a hiring post for a target role
+in India. Many posts have no apply link, so we also pull out how to apply
+(email, "DM me", "comment below", a form link).
+"""
+import os
+import re
+from datetime import datetime, timezone
+
+import requests
+
+from core.models import Job, clean_text
+
+SERPER_URL = "https://google.serper.dev/search"
+SITES = {
+    "linkedin": ("site:linkedin.com/posts", "LinkedIn post"),
+    "x": ("(site:x.com OR site:twitter.com)", "X post"),
+    "reddit": ("site:reddit.com", "Reddit post"),
+}
+HIRING_WORDS = '("hiring" OR "looking for" OR "applications open" OR "opening" OR "apply")'
+
+_HIRING_RE = re.compile(
+    r"\bhiring\b|looking for|we'?re looking|applications? (?:are )?open|opening|vacanc|"
+    r"\bapply\b|send (?:your |me your )?(?:cv|resume)|share (?:your )?(?:cv|resume)|\bdm\b|join (?:us|our team)", re.I)
+# "Excited to share that I joined Acme as a Product Intern" is not a job
+_SELF_RE = re.compile(
+    r"(?:excited|happy|thrilled|delighted|pleased) to (?:share|announce)|i(?:'ve| have)? (?:joined|accepted|started)|"
+    r"my (?:first|new) (?:day|role|job)|#opentowork|looking for (?:a |an )?(?:new )?(?:role|opportunit|job)", re.I)
+_URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_HOW_RE = re.compile(
+    r"\b(dm|inbox|comment|send|share|e-?mail|mail|apply|fill|form|reach out|drop|message|whatsapp|link in)\b", re.I)
+_COMPANY_RE = re.compile(
+    r"(?:\bat|@|\bjoin|\bhiring for)\s+([A-Z][\w&.\-]*(?:\s+[A-Z][\w&.\-]*){0,2})")
+_OWN_HOSTS = ("linkedin.com", "x.com", "twitter.com", "reddit.com", "redd.it", "t.co")
+
+
+def find_role(text: str, cfg: dict) -> tuple[str, str]:
+    """(matched role phrase, a short title-like window around it) or ('', '')."""
+    low = text.lower()
+    for phrases in cfg["categories"].values():
+        for p in phrases:
+            m = re.search(r"(?<![a-z])" + re.escape(p.lower()) + r"(?![a-z])", low)
+            if m:
+                before = text[:m.start()].split()[-3:]
+                after = text[m.end():].split()[:2]
+                window = " ".join(before + [text[m.start():m.end()]] + after)
+                return text[m.start():m.end()], re.sub(r"[\s|•·]+", " ", window).strip(" :-,.")
+    return "", ""
+
+
+def find_location(text: str, cfg: dict) -> str:
+    for loc in cfg["allowed_locations"]:
+        if re.search(r"(?<![a-z])" + re.escape(loc.lower()) + r"(?![a-z])", text.lower()):
+            return loc.title()
+    return ""
+
+
+def how_to_apply(text: str) -> tuple[str, str]:
+    """(external apply link, human instructions). Either can be ''."""
+    links = [u.rstrip(".,;:!") for u in _URL_RE.findall(text) if not u.endswith(("…", "..."))]
+    link = next((u for u in links if not any(h in u.split("/")[2] for h in _OWN_HOSTS)
+                 or "lnkd.in" in u), "")
+    bits = []
+    emails = sorted(set(e.rstrip(".") for e in _EMAIL_RE.findall(text)))
+    if emails:
+        bits.append("Email: " + ", ".join(emails))
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", text):
+        sent = sent.strip()
+        if _HOW_RE.search(sent) and 8 < len(sent) < 220 and not _URL_RE.fullmatch(sent):
+            bits.append(sent)
+        if len(bits) >= 3:
+            break
+    return link, " · ".join(dict.fromkeys(bits))[:400]
+
+
+def author(hit_title: str, url: str) -> str:
+    m = re.match(r"(.{2,60}?) on (?:LinkedIn|X|Twitter)\b", hit_title)
+    if m:
+        return m.group(1).strip()
+    m = re.search(r"reddit\.com/(r/[^/]+)", url)
+    return m.group(1) if m else ""
+
+
+def to_job(hit: dict, label: str, cfg: dict) -> Job | None:
+    """Turn one search hit (title, link, snippet, date, optional text) into a Job, or None."""
+    text = clean_text(f"{hit.get('title', '')}\n{hit.get('text') or hit.get('snippet', '')}")
+    if not _HIRING_RE.search(text) or _SELF_RE.search(text):
+        return None
+    role, title = find_role(text, cfg)
+    location = find_location(text, cfg)
+    if not role or not location:          # posts rarely have a location field: require India in the text
+        return None
+    link, how = how_to_apply(text)
+    m = _COMPANY_RE.search(text)
+    poster = author(hit.get("title", ""), hit.get("link", ""))
+    company = m.group(1).strip() if m else (f"Post by {poster}" if poster else "")
+    return Job(company=company, title=title, url=hit["link"], source=label, location=location,
+               description=text, posted_at=hit.get("date", ""), apply_link=link,
+               how_to_apply=how or "See the post", extra={"role": role})
+
+
+def _search(q: str, key: str, sc: dict) -> list[dict]:
+    r = requests.post(SERPER_URL, headers={"X-API-KEY": key},
+                      json={"q": q, "gl": "in", "num": 10, "tbs": sc.get("time_filter", "qdr:d")}, timeout=25)
+    r.raise_for_status()
+    return r.json().get("organic", [])
+
+
+def _linkedin_text(url: str, cfg: dict) -> str:
+    """Public LinkedIn post pages carry the post text in og:description (no login)."""
+    from core.scrape import get_page
+    page = get_page(url, cfg.get("request_delay", 1.5))
+    meta = page.css("meta[property='og:description']")
+    return meta[0].attrib.get("content", "") if meta else ""
+
+
+def fetch(cfg, ctx):
+    sc = cfg["sources"]["posts"]
+    key = os.environ.get("SERPER_API_KEY")
+    if not key:
+        raise RuntimeError("SERPER_API_KEY not set (free key at serper.dev)")
+    every = sc.get("every_hours", 1)
+    if not ctx.get("forced") and datetime.now(timezone.utc).hour % every:
+        ctx.setdefault("warnings", []).append(f"skipped: runs every {every}h")
+        return []
+
+    terms = [f'"{t}"' for t in sc["role_terms"]]
+    chunks = [terms[i:i + 4] for i in range(0, len(terms), 4)]   # keeps queries under Google's 32 words
+    jobs, errors, seen, pages = [], [], set(), 0
+    for site in sc["sites"]:
+        prefix, label = SITES[site]
+        for chunk in chunks:
+            q = f"{prefix} {HIRING_WORDS} ({' OR '.join(chunk)})"
+            try:
+                hits = _search(q, key, sc)
+            except Exception as e:
+                errors.append(f"{site}: {str(e)[:120]}")
+                continue
+            for h in hits:
+                if not h.get("link") or h["link"] in seen:
+                    continue
+                seen.add(h["link"])
+                # snippets are cut short; read the full public post for apply details
+                if site == "linkedin" and "/posts/" in h["link"] and pages < sc.get("max_post_pages", 15):
+                    pages += 1
+                    try:
+                        h["text"] = _linkedin_text(h["link"], cfg) or None
+                    except Exception as e:
+                        errors.append(f"post page: {str(e)[:80]}")
+                job = to_job(h, label, cfg)
+                if job:
+                    jobs.append(job)
+    if errors:
+        ctx.setdefault("warnings", []).extend(errors[:10])
+        if not jobs and len(errors) >= len(sc["sites"]) * len(chunks):
+            raise RuntimeError("; ".join(errors[:3]))
+    return jobs

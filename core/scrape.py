@@ -61,17 +61,6 @@ def first_text(el, selectors: list[str]) -> str:
     return ""
 
 
-def page_text(page: Selector, selectors: list[str]) -> str:
-    for sel in selectors:
-        hit = page.css(sel)
-        if hit:
-            txt = hit[0].get_all_text(separator="\n", strip=True)
-            if txt and len(txt) > 200:
-                return txt
-    body = page.css("body")
-    return body[0].get_all_text(separator="\n", strip=True) if body else ""
-
-
 def next_data(html: str):
     """The JSON a Next.js site embeds in <script id="__NEXT_DATA__">, or None."""
     import json

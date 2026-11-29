@@ -1,15 +1,18 @@
 # PM Job Scraper
 
 Every hour this collects fresher **Product, Growth and Founder's Office / Strategy** roles in India
-from company career pages, LinkedIn, Naukri, Indeed, Internshala and YC startups. It filters
-out senior and sales roles, skips duplicates, and adds new jobs (with JD + apply link)
-to the top of a Google Sheet. Rows you've already edited are never changed.
+from company career pages, LinkedIn, Naukri, Indeed, Internshala, YC, Unstop, Instahyre,
+Cutshort, Wellfound, and hiring posts on LinkedIn, X and Reddit. It filters out senior, sales
+and non-fresher roles, skips duplicates (same link, same company + role, or the same apply link
+shared in several posts), and adds new jobs with an apply link, or for posts without one, how
+to apply (email, DM, form), to the top of a Google Sheet. Rows you've already edited are never changed.
 
 | Source | How | 
 |---|---|
 | ~100 company career pages (Greenhouse / Lever / Ashby) | Public JSON APIs |
 | LinkedIn, Naukri, Indeed | [JobSpy](https://github.com/speedyapply/JobSpy), no login |
 | Internshala, YC Startups | [Scrapling](https://github.com/D4Vinci/Scrapling) with adaptive selectors |
+| Hiring posts on LinkedIn feed, X, Reddit | Google search via [Serper](https://serper.dev) (free key), every 3 hours |
 
 ---
 
@@ -50,6 +53,7 @@ Repo → **Settings → Secrets and variables → Actions → New repository sec
 |---|---|
 | `SHEET_ID` | the Sheet ID from step 2 |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | open the downloaded `.json` file in a text editor and paste **all** of it |
+| `SERPER_API_KEY` | sign up at <https://serper.dev> and copy the API key (2,500 free searches, about 7 weeks at the default settings). Without it, only the posts source is skipped |
 
 ### 5. First run
 Repo → **Actions** → enable workflows if asked → **Scrape jobs** → **Run workflow**.

@@ -6,11 +6,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Order of columns in the "Jobs" tab. Keep in sync with sheet.py.
 COLUMNS = [
     "Found at", "Posted on", "Company", "Role", "Category", "Type",
-    "Location", "Exp", "Source", "Apply link", "JD summary", "Full JD",
+    "Location", "Exp", "Source", "Apply link", "How to apply",
     "Status", "Notes", "ID", "Dup key",
 ]
-
-SHEET_CELL_LIMIT = 45_000  # Google Sheets hard limit is 50,000 chars per cell
 
 
 @dataclass
@@ -20,17 +18,17 @@ class Job:
     url: str                      # apply link (or posting link)
     source: str
     location: str = ""
-    description: str = ""
+    description: str = ""         # used only for filtering, never written to the sheet
     posted_at: str = ""           # free text / ISO date, as the source gives it
     experience: str = ""          # e.g. "0-2 yrs" if the source exposes it
     job_type_hint: str = ""       # e.g. "internship", "fulltime" from the source
     category: str = ""            # filled by filters
     job_type: str = ""            # filled by filters
+    apply_link: str = ""          # set when it differs from url (e.g. form link in a post)
+    how_to_apply: str = ""        # e.g. "Email: hr@acme.com" for posts without a link
     extra: dict = field(default_factory=dict)   # source-specific (e.g. detail url)
 
     def to_row(self, job_id: str, dup_key: str) -> list:
-        jd = clean_text(self.description)
-        summary = jd[:400] + ("…" if len(jd) > 400 else "")
         return [
             datetime.now(IST).strftime("%Y-%m-%d %H:%M"),
             self.posted_at,
@@ -41,9 +39,8 @@ class Job:
             self.location,
             self.experience,
             self.source,
-            self.url,
-            summary,
-            jd[:SHEET_CELL_LIMIT],
+            self.apply_link or self.url,
+            self.how_to_apply,
             "New",
             "",
             job_id,
