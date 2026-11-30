@@ -192,7 +192,7 @@ sources:
   posts:                      # hiring posts in LinkedIn feed, X and Reddit (via Serper search)
     enabled: true
     group: fast
-    every_hours: 3            # each run uses ~6 searches; Serper's free tier is 2,500 total
+    every_hours: 3            # each run uses ~12 searches; Serper's free tier is 2,500 total
     time_filter: qdr:d        # Google "past 24 hours" (qdr:w = past week)
     sites: [linkedin, x, reddit]
     max_post_pages: 15        # public LinkedIn post pages read per run for the full text
@@ -205,6 +205,12 @@ sources:
       - founder's office
       - apm
       - growth analyst
+      - ai product intern
+      - ai product manager
+      - ai pm intern
+      - product manager fresher
+      - product freshers
+      - apm fresher
 
 # Polite delay between requests to the same site (seconds)
 request_delay: 1.5
