@@ -60,6 +60,19 @@ categories:
     - corporate finance
     - finance trainee
     - finance associate
+  Consulting:
+    - consulting intern
+    - consulting analyst
+    - consulting associate
+    - consultant intern
+    - associate consultant
+    - business consultant
+    - management consulting
+    - management consultant
+    - strategy consulting
+    - strategy consultant
+    - strategy analyst
+    - business strategy
 
 # Titles containing any of these are dropped (seniority).
 exclude_seniority:
@@ -103,6 +116,11 @@ exclude_titles:
   - audit
   - tax
   - bookkeep
+  - sap                       # IT "consultant" roles
+  - salesforce
+  - servicenow
+  - oracle
+  - recruitment
 
 # Fresher check
 max_min_years: 0              # full-time: drop jobs asking for more than this (the low end of "1-3 yrs")
@@ -172,6 +190,8 @@ sources:
       - financial analyst
       - equity research intern
       - risk analyst
+      - consulting intern
+      - associate consultant
   internshala:
     enabled: true
     group: fast
@@ -185,6 +205,9 @@ sources:
       - https://internshala.com/internships/finance-internship/
       - https://internshala.com/internships/keywords-financial-analyst/
       - https://internshala.com/internships/keywords-equity-research/
+      - https://internshala.com/internships/consulting-internship/
+      - https://internshala.com/internships/keywords-management-consulting/
+      - https://internshala.com/internships/keywords-strategy-consulting/
   yc:
     enabled: true
     group: fast
@@ -221,11 +244,11 @@ sources:
   himalayas:                  # remote jobs open to India (free public API)
     enabled: true
     group: fast
-    search_terms: [product intern, associate product manager, product analyst, growth intern, founder's office, financial analyst, finance intern]
+    search_terms: [product intern, associate product manager, product analyst, growth intern, founder's office, financial analyst, finance intern, consulting intern, associate consultant]
   posts:                      # hiring posts in LinkedIn feed, X and Reddit (via Serper search)
     enabled: true
     group: fast
-    every_hours: 6            # each run uses ~35 searches (5 term groups x 7 sites); Serper's free tier is 2,500 total
+    every_hours: 6            # each run uses ~42 searches (6 term groups x 7 sites); Serper's free tier is 2,500 total
     time_filter: qdr:d        # Google "past 24 hours" (qdr:w = past week)
     sites: [linkedin, x, reddit, portals, boards, email, ats]   # portals = Keka/Darwinbox/...; boards = iimjobs/Hirist/Foundit; email = "send your resume to"; ats = Greenhouse/Lever/Ashby career pages (new companies go to the Companies tab)
     max_post_pages: 15        # public LinkedIn post pages read per run for the full text
@@ -248,6 +271,10 @@ sources:
       - financial analyst intern
       - equity research intern
       - credit analyst
+      - consulting intern
+      - associate consultant
+      - management consulting intern
+      - strategy consulting intern
 
 # Polite delay between requests to the same site (seconds)
 request_delay: 1.5
