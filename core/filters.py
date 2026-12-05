@@ -62,6 +62,64 @@ def min_years_required(text: str) -> int | None:
     return best
 
 
+_UNPAID_RE = re.compile(r"\bunpaid\b|no stipend|without stipend|performance[- ]based (?:stipend|pay|only)|"
+                        r"stipend:?\s*(?:nil|none|not provided)", re.I)
+_AMOUNT_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(k|lpa|lakhs?|l\b)?\s*(?:-|–|to)\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(k|lpa|lakhs?|l\b)?"
+    r"|(\d+(?:\.\d+)?)\s*(k|lpa|lakhs?|l\b)?", re.I)
+# where pay is mentioned in free text (job descriptions, posts)
+_PAY_HINT_RE = re.compile(r"(?:stipend|salary|ctc|compensation|remuneration|₹|\brs\.?\s|\binr\b)[^\n]{0,70}", re.I)
+
+
+def _amount(num: str, unit: str) -> float:
+    n = float(num)
+    unit = (unit or "").lower()
+    return n * 1000 if unit == "k" else n * 100000 if unit else n
+
+
+def parse_pay(text: str) -> int | None:
+    """Monthly rupees (low end) from text like '₹ 15,000 /month', '25k-30k', '3-5 LPA'.
+    0 for unpaid, None if no amount."""
+    if not text:
+        return None
+    if _UNPAID_RE.search(text):
+        return 0
+    t = text.lower().replace(",", "")
+    for m in _AMOUNT_RE.finditer(t):
+        if m.group(1):
+            lo = _amount(m.group(1), m.group(2) or m.group(4))
+        else:
+            lo = _amount(m.group(5), m.group(6))
+        unit = (m.group(2) or m.group(4) or m.group(6) or "").lower()
+        if lo < 1000 and unit not in ("lpa", "lakh", "lakhs", "l"):
+            continue                       # "3 months", "2 yrs", ... not money
+        per = re.search(r"month|\bmo\b|week|year|annu|\bp\.?a\b|/yr", t[m.end(): m.end() + 25])
+        per = per.group(0) if per else ""
+        if "week" in per:
+            lo *= 4
+        elif unit in ("lpa", "lakh", "lakhs", "l") or per[:1] in ("y", "a", "p", "/") or (not per and lo > 200000):
+            lo /= 12
+        return int(lo)
+    return None
+
+
+def find_pay(text: str) -> int | None:
+    """Like parse_pay, but only looks next to pay words, so other numbers in a JD don't count."""
+    for m in _PAY_HINT_RE.finditer(text or ""):
+        v = parse_pay(m.group(0))
+        if v is not None:
+            return v
+    return None
+
+
+def pay_label(monthly: int | None) -> str:
+    if monthly is None:
+        return "Not stated"
+    if monthly == 0:
+        return "Unpaid"
+    return f"₹{monthly / 1000:.0f}k/mo" if monthly >= 1000 else f"₹{monthly}/mo"
+
+
 def job_type(job: Job) -> str:
     trusted_hint = job.source in ("Internshala", "Lever", "Ashby", "Unstop") and _INTERN_RE.search(job.job_type_hint or "")
     is_intern = bool(_INTERN_RE.search(job.title or "")) or bool(trusted_hint)
@@ -104,6 +162,8 @@ _FOREIGN_RE = re.compile(r"\b(US|USA|United States|UK|GB|Canada|EU|Europe|Singap
 def location_ok(location: str, cfg: dict) -> bool:
     if not location or not location.strip():
         return True
+    import unicodedata                    # Glassdoor writes "Hyderābād"
+    location = unicodedata.normalize("NFKD", location).encode("ascii", "ignore").decode()
     if _has_any(location, [l for l in cfg["allowed_locations"] if l not in _REMOTE]):
         return True
     # "Remote (US)" is not remote for us
@@ -150,6 +210,12 @@ def evaluate(job: Job, cfg: dict) -> tuple[bool, str]:
             _FRESHER_RE.search(exp_text) or _ENTRY_TITLE_RE.search(title) or yrs is not None
             or job.source in cfg.get("fresher_sources", [])):
         return False, "no fresher signal"
+
+    # interns must pay at least min_stipend a month; no amount stated is kept
+    pay = parse_pay(job.stipend) if job.stipend else find_pay(job.description)
+    if jt.startswith("Intern") and pay is not None and pay < cfg.get("min_stipend", 0):
+        return False, f"stipend {pay_label(pay)}"
+    job.stipend = pay_label(pay)
 
     job.category = cat
     job.job_type = jt
