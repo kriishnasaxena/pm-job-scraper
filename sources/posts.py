@@ -47,20 +47,30 @@ _HOW_RE = re.compile(
     r"\b(dm|inbox|comment|send|share|e-?mail|mail|apply|fill|form|reach out|drop|message|whatsapp|link in)\b", re.I)
 _COMPANY_RE = re.compile(
     r"(?:\bat|@|\bjoin|\bhiring for)\s+([A-Z][\w&.\-]*(?:\s+[A-Z][\w&.\-]*){0,2})")
+_IS_HIRING_RE = re.compile(r"((?:[A-Z][\w.\-]*|&)(?:[ \t]+(?:[A-Z][\w.\-]*|&)){0,7})[ \t]+(?:is|are)[ \t]+(?:now[ \t]+)?hiring")
+# hosts whose hits are never a job page we can use
+_SKIP_HOSTS = ("google.com", "instagram.com", "youtube.com", "facebook.com", "tiktok.com")
 _OWN_HOSTS = ("linkedin.com", "x.com", "twitter.com", "reddit.com", "redd.it", "t.co")
 
 
+_ROLE_TAIL = ("intern", "internship", "associate", "analyst", "manager", "role", "trainee")
+
+
 def find_role(text: str, cfg: dict) -> tuple[str, str]:
-    """(matched role phrase, a short title-like window around it) or ('', '')."""
+    """(matched role phrase, a clean title like 'Product Analyst Intern') or ('', '')."""
+    import string
     low = text.lower()
     for phrases in cfg["categories"].values():
         for p in phrases:
             m = re.search(r"(?<![a-z])" + re.escape(p.lower()) + r"(?![a-z])", low)
             if m:
-                before = text[:m.start()].split()[-3:]
-                after = text[m.end():].split()[:2]
-                window = " ".join(before + [text[m.start():m.end()]] + after)
-                return text[m.start():m.end()], re.sub(r"[\s|•·]+", " ", window).strip(" :-,.")
+                role = text[m.start():m.end()]
+                nxt = re.match(r"\W*(\w+)", text[m.end():])
+                if nxt and nxt.group(1).lower() in _ROLE_TAIL:
+                    role_title = f"{role} {nxt.group(1)}"
+                else:
+                    role_title = role
+                return role, string.capwords(role_title) if role_title.islower() else role_title
     return "", ""
 
 
@@ -112,6 +122,8 @@ def to_job(hit: dict, label: str, cfg: dict) -> Job | None:
     """Turn one search hit (title, link, snippet, date, optional text) into a Job, or None."""
     text = clean_text(f"{hit.get('title', '')}\n{hit.get('text') or hit.get('snippet', '')}")
     host = hit.get("link", "").split("/")[2] if hit.get("link", "").count("/") >= 2 else ""
+    if not host or any(host.endswith(h) for h in _SKIP_HOSTS):   # redirects, reels, videos
+        return None
     portal = next((h for h in PORTAL_HOSTS if host.endswith(h)), "")
     # a job page on a career portal is an opening by definition; posts must read like one
     if not portal and (not _HIRING_RE.search(text) or _SELF_RE.search(text)):
@@ -121,9 +133,11 @@ def to_job(hit: dict, label: str, cfg: dict) -> Job | None:
     if not role or not location:          # posts rarely have a location field: require India in the text
         return None
     link, how = how_to_apply(text)
-    m = _COMPANY_RE.search(text)
-    poster = author(hit.get("title", ""), hit.get("link", ""))
-    company = m.group(1).strip() if m else (f"Post by {poster}" if poster else "")
+    m = next((x for x in _IS_HIRING_RE.finditer(text)
+              if x.group(1).split()[0].lower() not in ("we", "i", "our", "they", "who", "team", "hey", "hi")),
+             None) or _COMPANY_RE.search(text)
+    poster = hit.get("author") or author(hit.get("title", ""), hit.get("link", ""))
+    company = m.group(1).strip(" &") if m else (f"Post by {poster}" if poster else "")
     if portal and host != portal and not host.startswith("www."):   # acme.keka.com -> Acme
         company = host.split(".")[0].replace("-", " ").title()
     return Job(company=company, title=title, url=hit["link"], source=label, location=location,
@@ -138,12 +152,15 @@ def _search(q: str, key: str, sc: dict) -> list[dict]:
     return r.json().get("organic", [])
 
 
-def _linkedin_text(url: str, cfg: dict) -> str:
-    """Public LinkedIn post pages carry the post text in og:description (no login)."""
+def _linkedin_text(url: str, cfg: dict) -> tuple[str, str]:
+    """Public LinkedIn post pages carry the post text in og:description and
+    '... | Author Name' in og:title (no login)."""
     from core.scrape import get_page
     page = get_page(url, cfg.get("request_delay", 1.5))
-    meta = page.css("meta[property='og:description']")
-    return meta[0].attrib.get("content", "") if meta else ""
+    meta = lambda p: (page.css(f"meta[property='{p}']") or [None])[0]
+    desc, title = meta("og:description"), meta("og:title")
+    who = title.attrib.get("content", "").rsplit("|", 1)[-1].strip() if title is not None and "|" in title.attrib.get("content", "") else ""
+    return (desc.attrib.get("content", "") if desc is not None else ""), who
 
 
 def fetch(cfg, ctx):
@@ -181,7 +198,8 @@ def fetch(cfg, ctx):
                 if site == "linkedin" and "/posts/" in h["link"] and pages < sc.get("max_post_pages", 15):
                     pages += 1
                     try:
-                        h["text"] = _linkedin_text(h["link"], cfg) or None
+                        text, who = _linkedin_text(h["link"], cfg)
+                        h["text"], h["author"] = text or None, who
                     except Exception as e:
                         errors.append(f"post page: {str(e)[:80]}")
                 job = to_job(h, label, cfg)

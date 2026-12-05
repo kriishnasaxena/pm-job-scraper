@@ -328,3 +328,19 @@ def test_himalayas():
     assert to_job({**it, "locationRestrictions": ["United States"]}) is None
     from core.filters import parse_pay
     assert parse_pay("₹150000-150000 per annual") == 12500
+
+
+def test_post_rows_clean():
+    import yaml
+    from sources.posts import to_job
+    cfg = yaml.safe_load(open("config.yaml"))
+    t = "Acme Labs Pvt Ltd is hiring for its Founder’s Office in Mumbai! Send your resume to hr@acme.in"
+    j = to_job({"title": "x", "link": "https://www.linkedin.com/posts/a_activity-1", "text": t, "author": "Riya S"},
+               "LinkedIn post", cfg)
+    assert j.company == "Acme Labs Pvt Ltd" and j.title == "Founder’s Office"
+    j = to_job({"title": "Hiring", "link": "https://www.reddit.com/r/x/comments/1/",
+                "snippet": "We are hiring a Product Analyst Intern in Bangalore. DM me."}, "Reddit post", cfg)
+    assert j.company != "We" and j.title == "Product Analyst Intern"
+    for bad in ("https://www.google.com/goto?url=x", "https://www.instagram.com/reel/x/"):
+        assert to_job({"title": "Hiring", "link": bad, "snippet": "Hiring Product Analyst Intern, Bangalore"},
+                      "Email opening", cfg) is None

@@ -116,7 +116,7 @@ def main():
                     continue
                 jid = job_id(j.url)
                 # same company + role, or the same apply link shared in several posts
-                keys = {dup_key(j.company, j.extra.get("role") or j.title)}
+                keys = {dup_key(j.company, j.extra.get("role") or j.title)} if j.company.strip() else set()
                 if j.apply_link:
                     keys.add("apply:" + job_id(j.apply_link))
                 if jid in seen_ids or keys & seen_dups:
