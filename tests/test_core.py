@@ -282,3 +282,49 @@ def test_yc_parse():
     assert (j.company, j.location, j.url) == ("Acme", "Bengaluru, KA, IN",
                                               "https://www.ycombinator.com/companies/acme/jobs/AbC-product-analyst")
     assert keep(j)
+
+
+def test_stipend():
+    from core.filters import parse_pay, find_pay
+    assert parse_pay("₹ 15,000 /month") == 15000
+    assert parse_pay("₹ 25,000-30,000 /month") == 25000          # ranges use the low end
+    assert parse_pay("3-5 LPA") == 25000 and parse_pay("₹ 3,00,000 - 4,00,000 /year") == 25000
+    assert parse_pay("₹ 2,000 /week") == 8000 and parse_pay("Unpaid") == 0
+    assert parse_pay("3 Months") is None
+    assert find_pay("Stipend: Rs. 30,000 per month. 2 years experience") == 30000
+    assert find_pay("500+ clients, 20 years of history") is None
+    # interns under 25k (or unpaid) dropped; unknown pay kept; full-time never dropped on pay
+    assert not keep(J("Product Intern", stipend="₹ 15,000 /month"))
+    assert not keep(J("Product Intern", stipend="Unpaid"))
+    j = J("Product Intern", stipend="₹ 30,000 /month"); assert keep(j) and j.stipend == "₹30k/mo"
+    j = J("Product Intern"); assert keep(j) and j.stipend == "Not stated"
+    assert not keep(J("Growth Intern", desc="Stipend: 10k per month"))
+    assert keep(J("Product Analyst", experience="0-1 Yrs", stipend="₹ 20,000 /month"))
+
+
+def test_hr_email_and_portal():
+    import yaml
+    from sources.posts import hr_emails, to_job
+    assert hr_emails("Send your resume to careers@acme.in. Privacy: privacy@acme.in") == "Email: careers@acme.in"
+    assert hr_emails("Contact support@acme.in for issues") == ""
+    cfg = yaml.safe_load(open("config.yaml"))
+    j = to_job({"title": "Product Analyst Intern", "link": "https://acme.keka.com/careers/jobdetails/1",
+                "snippet": "Product Analyst Intern, Bengaluru"}, "Career portal", cfg)
+    assert j and j.company == "Acme"
+
+
+def test_accented_city():
+    assert keep(J("Product Intern", loc="Hyderābād, India"))
+
+
+def test_himalayas():
+    import time
+    from sources.himalayas import to_job
+    it = {"title": "Product Management Intern", "companyName": "Acme", "applicationLink": "https://h/1",
+          "locationRestrictions": ["India"], "minSalary": 360000, "maxSalary": 480000, "currency": "INR",
+          "salaryPeriod": "annual", "employmentType": "Intern", "pubDate": str(int(time.time()))}
+    j = to_job(it)
+    assert j.location == "Remote (India)" and keep(j) and j.stipend == "₹30k/mo"
+    assert to_job({**it, "locationRestrictions": ["United States"]}) is None
+    from core.filters import parse_pay
+    assert parse_pay("₹150000-150000 per annual") == 12500

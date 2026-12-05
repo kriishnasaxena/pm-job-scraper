@@ -1,4 +1,5 @@
-"""Hiring posts from LinkedIn feed posts, X (Twitter) and Reddit.
+"""Hiring posts from LinkedIn feed posts, X (Twitter) and Reddit, plus career-portal
+pages (Keka, Darwinbox, ...) and openings that ask you to email HR.
 
 None of these can be read without logging in, so we search Google for
 recent public posts through Serper (serper.dev, free key, env SERPER_API_KEY).
@@ -19,7 +20,18 @@ SITES = {
     "linkedin": ("site:linkedin.com/posts", "LinkedIn post"),
     "x": ("(site:x.com OR site:twitter.com)", "X post"),
     "reddit": ("site:reddit.com", "Reddit post"),
+    # career portals Indian startups use, and job boards we have no API for.
+    # These skip the hiring words: Google ignores everything past 32 words.
+    "portals": ("(site:keka.com OR site:darwinbox.in OR site:zohorecruit.in OR site:freshteam.com "
+                "OR site:turbohire.co)", "Career portal"),
+    "boards": ("(site:iimjobs.com OR site:hirist.com OR site:foundit.in OR site:workable.com "
+               "OR site:recruitee.com)", "Job board"),
+    # any page asking you to mail HR
+    "email": ('("send your resume to" OR "share your cv at" OR "mail your resume" OR "email your cv")', "Email opening"),
 }
+PORTAL_HOSTS = ("keka.com", "darwinbox.in", "zohorecruit.in", "freshteam.com", "turbohire.co",
+                "workable.com", "recruitee.com", "iimjobs.com", "hirist.com", "foundit.in")
+_NO_HIRING_WORDS = ("portals", "boards", "email")
 HIRING_WORDS = '("hiring" OR "looking for" OR "applications open" OR "opening" OR "apply")'
 
 _HIRING_RE = re.compile(
@@ -77,6 +89,17 @@ def how_to_apply(text: str) -> tuple[str, str]:
     return link, " · ".join(dict.fromkeys(bits))[:400]
 
 
+def hr_emails(text: str) -> str:
+    """'Email: hr@acme.com' when a job description asks you to mail your CV, else ''."""
+    found = []
+    for m in _EMAIL_RE.finditer(text or ""):
+        near = text[max(0, m.start() - 80): m.end() + 40].lower()
+        e = m.group(0).rstrip(".")
+        if re.search(r"resume|\bcv\b|apply|send|share|mail|reach", near) and not re.search(r"no-?reply|privacy|example", e):
+            found.append(e)
+    return "Email: " + ", ".join(dict.fromkeys(found)) if found else ""
+
+
 def author(hit_title: str, url: str) -> str:
     m = re.match(r"(.{2,60}?) on (?:LinkedIn|X|Twitter)\b", hit_title)
     if m:
@@ -88,7 +111,10 @@ def author(hit_title: str, url: str) -> str:
 def to_job(hit: dict, label: str, cfg: dict) -> Job | None:
     """Turn one search hit (title, link, snippet, date, optional text) into a Job, or None."""
     text = clean_text(f"{hit.get('title', '')}\n{hit.get('text') or hit.get('snippet', '')}")
-    if not _HIRING_RE.search(text) or _SELF_RE.search(text):
+    host = hit.get("link", "").split("/")[2] if hit.get("link", "").count("/") >= 2 else ""
+    portal = next((h for h in PORTAL_HOSTS if host.endswith(h)), "")
+    # a job page on a career portal is an opening by definition; posts must read like one
+    if not portal and (not _HIRING_RE.search(text) or _SELF_RE.search(text)):
         return None
     role, title = find_role(text, cfg)
     location = find_location(text, cfg)
@@ -98,9 +124,11 @@ def to_job(hit: dict, label: str, cfg: dict) -> Job | None:
     m = _COMPANY_RE.search(text)
     poster = author(hit.get("title", ""), hit.get("link", ""))
     company = m.group(1).strip() if m else (f"Post by {poster}" if poster else "")
+    if portal and host != portal and not host.startswith("www."):   # acme.keka.com -> Acme
+        company = host.split(".")[0].replace("-", " ").title()
     return Job(company=company, title=title, url=hit["link"], source=label, location=location,
                description=text, posted_at=hit.get("date", ""), apply_link=link,
-               how_to_apply=how or "See the post", extra={"role": role})
+               how_to_apply=how or ("" if portal else "See the post"), extra={"role": role})
 
 
 def _search(q: str, key: str, sc: dict) -> list[dict]:
@@ -138,7 +166,8 @@ def fetch(cfg, ctx):
     for site in sc["sites"]:
         prefix, label = SITES[site]
         for chunk in chunks:
-            q = f"{prefix} {HIRING_WORDS} ({' OR '.join(chunk)})"
+            hiring = "" if site in _NO_HIRING_WORDS else HIRING_WORDS + " "
+            q = f"{prefix} {hiring}({' OR '.join(chunk)})"
             try:
                 hits = _search(q, key, sc)
             except Exception as e:

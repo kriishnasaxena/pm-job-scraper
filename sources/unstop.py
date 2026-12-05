@@ -48,6 +48,12 @@ def fetch(cfg, ctx):
                 lo, hi = jd.get("min_experience"), jd.get("max_experience")
                 exp = f"{lo}-{hi} yrs" if lo is not None and hi is not None else (f"{lo}+ yrs" if lo is not None else "")
                 posted = _posted(it)
+                if jd.get("paid_unpaid") == "unpaid":
+                    pay = "Unpaid"
+                elif jd.get("show_salary") and jd.get("min_salary"):
+                    pay = f"₹{jd['min_salary']}-{jd.get('max_salary') or jd['min_salary']} per {jd.get('pay_in') or 'month'}"
+                else:
+                    pay = ""
                 try:
                     if (date.today() - datetime.strptime(posted, "%Y-%m-%d").date()).days > max_age:
                         too_old += 1
@@ -58,7 +64,7 @@ def fetch(cfg, ctx):
                     title=it.get("title", ""),
                     url=it.get("seo_url") or f"https://unstop.com/{it.get('public_url', '')}",
                     source="Unstop", location=_location(it), description=it.get("details", ""),
-                    posted_at=posted, experience=exp,
+                    posted_at=posted, experience=exp, stipend=pay,
                     job_type_hint="internship" if kind == "internships" else jd.get("timing", ""),
                 ))
             if too_old == len(items):   # whole page is older than the window: stop paging
