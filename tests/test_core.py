@@ -23,7 +23,7 @@ def test_keeps_target_roles():
     for t in ["Product Intern", "Associate Product Manager", "APM - Payments", "Junior Product Analyst",
               "Growth Intern", "Growth Marketing Associate", "Founder's Office Intern",
               "Business Analyst Intern", "Product Management Intern (6 months)"]:
-        assert keep(J(t)), t
+        assert keep(J(t, experience="0-1 Yrs")), t
 
 
 def test_drops_senior_and_sales():
@@ -148,7 +148,14 @@ def test_fresher_check():
     # fresher wording, entry title, or a low number -> kept
     assert keep(J("Product Analyst", desc="Open to 2026 batch graduates"))
     assert keep(J("Product Analyst", experience="0-1 Yrs"))
-    assert keep(J("Associate Product Manager"))
+    assert not keep(J("Associate Product Manager"))            # title alone isn't enough
+    assert keep(J("Associate Product Manager", experience="0-2 Yrs"))
+    assert keep(J("Product Trainee"))
+    # anything that needs 1+ years, or runs past 3, is not a fresher role
+    assert not keep(J("Business Analyst I", experience="1+ yrs"))
+    assert not keep(J("Product Manager", experience="1-5 Yrs"))
+    assert not keep(J("Founder's Office", experience="0-5 Yrs"))
+    assert keep(J("Product Intern", desc="1 year of work experience is a plus"))
     assert keep(J("Product Manager", experience="Any (new grads ok)"))
     # too many years, or a range that runs high
     assert not keep(J("Product Analyst", experience="2-4 Yrs"))
