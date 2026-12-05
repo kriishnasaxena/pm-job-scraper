@@ -375,3 +375,12 @@ def test_consulting_roles():
     assert categorize("Management Consulting Intern", cfg) == "Consulting"
     assert title_prefilter(Job(company="A", title="Associate Consultant", url="u", source="x"), cfg)
     assert not title_prefilter(Job(company="A", title="SAP FICO Associate Consultant", url="u", source="x"), cfg)
+
+
+def test_workday_hit():
+    from sources.posts import to_job
+    cfg = yaml.safe_load(open("config.yaml"))
+    hit = {"title": "Analyst - Strategy Consulting", "snippet": "Location: Gurugram, India. Join our consulting team.",
+           "link": "https://deloitte.wd1.myworkdayjobs.com/en-US/Careers/job/Gurugram/Analyst_R123"}
+    j = to_job(hit, "Career page", cfg)
+    assert j and j.company == "Deloitte" and j.location == "India"

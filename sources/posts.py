@@ -28,13 +28,13 @@ SITES = {
                "OR site:recruitee.com)", "Job board"),
     # company career pages; each company found here is added to the Companies tab
     "ats": ("(site:boards.greenhouse.io OR site:job-boards.greenhouse.io OR site:jobs.lever.co "
-            "OR site:jobs.ashbyhq.com)", "Career page"),
+            "OR site:jobs.ashbyhq.com OR site:myworkdayjobs.com)", "Career page"),   # Workday: big consulting/finance firms
     # any page asking you to mail HR
     "email": ('("send your resume to" OR "share your cv at" OR "mail your resume" OR "email your cv")', "Email opening"),
 }
 PORTAL_HOSTS = ("keka.com", "darwinbox.in", "zohorecruit.in", "freshteam.com", "turbohire.co",
                 "workable.com", "recruitee.com", "iimjobs.com", "hirist.com", "foundit.in",
-                "greenhouse.io", "lever.co", "ashbyhq.com")
+                "greenhouse.io", "lever.co", "ashbyhq.com", "myworkdayjobs.com")
 _NO_HIRING_WORDS = ("portals", "boards", "email", "ats")
 HIRING_WORDS = '("hiring" OR "looking for" OR "applications open" OR "opening" OR "apply")'
 
