@@ -367,3 +367,11 @@ def test_finance_roles():
     assert categorize("Financial Analyst - Fresher", cfg) == "Finance"
     j = Job(company="A", title="Accounts & Finance Intern", url="u", source="x")
     assert not __import__("run").title_prefilter(j, cfg)
+
+
+def test_consulting_roles():
+    cfg = yaml.safe_load(open("config.yaml"))
+    title_prefilter = __import__("run").title_prefilter
+    assert categorize("Management Consulting Intern", cfg) == "Consulting"
+    assert title_prefilter(Job(company="A", title="Associate Consultant", url="u", source="x"), cfg)
+    assert not title_prefilter(Job(company="A", title="SAP FICO Associate Consultant", url="u", source="x"), cfg)
