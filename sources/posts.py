@@ -8,7 +8,7 @@ in India. Many posts have no apply link, so we also pull out how to apply
 """
 import os
 import re
-from datetime import datetime, timezone
+import time
 
 import requests
 
@@ -123,10 +123,14 @@ def fetch(cfg, ctx):
     key = os.environ.get("SERPER_API_KEY")
     if not key:
         raise RuntimeError("SERPER_API_KEY not set (free key at serper.dev)")
+    # GitHub starts scheduled runs at uneven times, so gate on the last run, not the clock hour.
     every = sc.get("every_hours", 1)
-    if not ctx.get("forced") and datetime.now(timezone.utc).hour % every:
-        ctx.setdefault("warnings", []).append(f"skipped: runs every {every}h")
+    stamp = "state/posts_last_run"
+    if not ctx.get("forced") and os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < every * 3600 - 600:
+        ctx.setdefault("warnings", []).append(f"skipped: ran less than {every}h ago")
         return []
+    os.makedirs("state", exist_ok=True)
+    open(stamp, "w").close()
 
     terms = [f'"{t}"' for t in sc["role_terms"]]
     chunks = [terms[i:i + 4] for i in range(0, len(terms), 4)]   # keeps queries under Google's 32 words
