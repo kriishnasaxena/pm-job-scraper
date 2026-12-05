@@ -4,6 +4,7 @@ The company list lives in the sheet's "Companies" tab. For rows with ATS =
 "auto", we try all three systems with the given slug and write back which
 one worked (or "not-found"), so later runs only make one request.
 """
+import re
 import time
 from datetime import datetime, timezone
 
@@ -69,6 +70,23 @@ def _ashby(company, slug):
 
 
 ATS = {"greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby}
+
+_ATS_URL = re.compile(r"https?://(?:boards|job-boards)\.greenhouse\.io/(?!embed\b)([\w.-]+)|"
+                      r"https?://jobs\.lever\.co/([\w.-]+)|https?://jobs\.ashbyhq\.com/([^/?#\s]+)", re.I)
+
+
+def ats_slug(url: str) -> tuple[str, str] | None:
+    """('lever', 'acme') for a career-page link on Greenhouse, Lever or Ashby, else None."""
+    from urllib.parse import unquote
+    m = _ATS_URL.match(url or "")
+    if not m:
+        return None
+    i = next(k for k in range(3) if m.group(k + 1))
+    return list(ATS)[i], unquote(m.group(i + 1)).lower()
+
+
+def company_from_slug(slug: str) -> str:
+    return re.sub(r"[-_.]+", " ", slug).strip().title()
 
 
 def _check_company(c):

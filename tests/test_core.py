@@ -5,7 +5,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from core.dedupe import dup_key, job_id, normalize_url  # noqa: E402
-from core.filters import evaluate, min_years_required  # noqa: E402
+from core.filters import categorize, evaluate, min_years_required  # noqa: E402
 from core.models import Job  # noqa: E402
 
 CFG = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), "..", "config.yaml")))
@@ -344,3 +344,26 @@ def test_post_rows_clean():
     for bad in ("https://www.google.com/goto?url=x", "https://www.instagram.com/reel/x/"):
         assert to_job({"title": "Hiring", "link": bad, "snippet": "Hiring Product Analyst Intern, Bangalore"},
                       "Email opening", cfg) is None
+
+
+def test_career_page_discovery():
+    from run import new_companies
+    from sources.ats_apis import ats_slug
+    assert ats_slug("https://jobs.lever.co/cred/abc-123") == ("lever", "cred")
+    assert ats_slug("https://job-boards.greenhouse.io/razorpaysoftware/jobs/1") == ("greenhouse", "razorpaysoftware")
+    assert ats_slug("https://jobs.ashbyhq.com/Zepto%20Labs/xyz") == ("ashby", "zepto labs")
+    assert ats_slug("https://boards.greenhouse.io/embed/job_app?for=x") is None
+    assert ats_slug("https://www.linkedin.com/jobs/view/1") is None
+    cfg = yaml.safe_load(open("config.yaml"))
+    jobs = [Job(company="", title="Product Intern", url="https://jobs.lever.co/acme-labs/1", source="x", location="Bengaluru"),
+            Job(company="US Co", title="PM", url="https://jobs.lever.co/usco/1", source="x", location="Remote"),
+            Job(company="Known", title="PM", url="https://jobs.lever.co/cred/2", source="x", location="India")]
+    assert new_companies(jobs, {"cred"}, cfg, "posts") == [["Acme Labs", "acme-labs", "lever", "found via posts"]]
+
+
+def test_finance_roles():
+    cfg = yaml.safe_load(open("config.yaml"))
+    assert categorize("Equity Research Intern", cfg) == "Finance"
+    assert categorize("Financial Analyst - Fresher", cfg) == "Finance"
+    j = Job(company="A", title="Accounts & Finance Intern", url="u", source="x")
+    assert not __import__("run").title_prefilter(j, cfg)

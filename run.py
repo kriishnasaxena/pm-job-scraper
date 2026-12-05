@@ -19,8 +19,9 @@ from datetime import datetime
 import yaml
 
 from core.dedupe import dup_key, job_id
-from core.filters import evaluate
+from core.filters import _REMOTE, _has_any, evaluate
 from core.models import IST
+from sources.ats_apis import ats_slug, company_from_slug
 from sources.posts import hr_emails
 
 SOURCE_MODULES = {
@@ -43,6 +44,21 @@ def title_prefilter(job, cfg):
     t = job.title or ""
     return bool(t.strip()) and not _has_any(t, cfg["exclude_titles"]) \
         and not _has_any(t, cfg["exclude_seniority"]) and bool(categorize(t, cfg))
+
+
+def new_companies(jobs, known: set, cfg, source: str) -> list[list]:
+    """Companies whose career pages (Greenhouse/Lever/Ashby) showed up with an India job.
+    Added to the Companies tab so every later run checks all their openings."""
+    out = []
+    for j in jobs:
+        found = ats_slug(j.url) or ats_slug(j.apply_link)
+        india = [l for l in cfg["allowed_locations"] if l not in _REMOTE]   # "Remote" alone may be US-only
+        if not found or found[1] in known or not _has_any(j.location or "", india):
+            continue
+        known.add(found[1])
+        name = j.company if j.company and not j.company.startswith("Post by") else company_from_slug(found[1])
+        out.append([name, found[1], found[0], f"found via {source}"])
+    return out
 
 
 def main():
@@ -90,6 +106,7 @@ def main():
     seen_ids, seen_dups = store.seen()
     run_at = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
     total_new = 0
+    known_slugs = {c["slug"].lower() for c in store.read_companies()}
 
     for name, mod_path in SOURCE_MODULES.items():
         sc = cfg["sources"].get(name, {})
@@ -108,6 +125,11 @@ def main():
         try:
             jobs = mod.fetch(cfg, ctx)
             fetched = len(jobs)
+            found = new_companies(jobs, known_slugs, cfg, name) if name != "ats_apis" else []
+            if found:
+                store.add_companies(found)
+                print(f"[{name}] {len(found)} new companies for the Companies tab: "
+                      f"{', '.join(r[0] for r in found[:10])}", flush=True)
 
             # 1) title-level filter + dedupe
             candidates = []

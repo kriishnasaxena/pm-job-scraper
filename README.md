@@ -70,7 +70,7 @@ From then on it runs by itself every hour.
 
 ## Day-to-day
 - **Jobs tab:** change **Status** (New / Applied / Interviewing / Rejected / Skip) and add **Notes**. Filter by Category or Type.
-- **Companies tab:** add any company: name + slug (the bit in its careers URL, e.g. `jobs.lever.co/`**`acme`**), ATS = `auto`.
+- **Companies tab:** add any company: name + slug (the bit in its careers URL, e.g. `jobs.lever.co/`**`acme`**), ATS = `auto`. You rarely need to: any Greenhouse, Lever or Ashby career-page link the scraper sees with an India location (from Google search, LinkedIn, Himalayas, ...) adds that company here by itself (Status says "found via ..."), and every later run checks all its openings.
   The first run detects whether it's on Greenhouse, Lever or Ashby. `not-found` means it uses a
   different system (Keka, Darwinbox, Zoho…); those are found through Google search instead. Fix the slug or delete the row.
 - **Health tab:** if a source shows 0 fetched or an error for several runs, the site changed or blocked us.
