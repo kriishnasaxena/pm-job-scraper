@@ -1,6 +1,6 @@
 """Internshala listings, scraped with Scrapling (adaptive selectors).
 
-Listing pages give title/company/location/posted. Detail pages are not fetched.
+Listing pages give title/company/location/stipend/posted. Detail pages are not fetched.
 """
 import re
 
@@ -58,6 +58,7 @@ def fetch(cfg, ctx):
                                        ".posted_by_container", "[class*='status']"])
             jobs.append(Job(company=company, title=title, url=durl, source="Internshala",
                             location=location, posted_at=posted,
+                            stipend=first_text(card, ["span.stipend", ".row-1-item:has(.ic-16-money) span.desktop"]),
                             job_type_hint="fulltime" if is_job else "internship"))
             found_here += 1
         # Fallback if card parsing found nothing: use detail links directly.

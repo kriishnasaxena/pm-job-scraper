@@ -61,15 +61,17 @@ def fetch(cfg, ctx):
                     m = re.search(r"-(\d{1,2})-to-(\d{1,2})-years", _val(r, "job_url"))
                     if m:
                         exp = f"{m.group(1)}-{m.group(2)} Yrs"
+                lo, hi = _val(r, "min_amount"), _val(r, "max_amount")
+                pay = f"₹{lo}-{hi or lo} per {_val(r, 'interval') or 'year'}" if lo and _val(r, "currency") in ("", "INR") else ""
                 jobs.append(Job(
                     company=_val(r, "company"),
                     title=_val(r, "title"),
                     url=url,
-                    source={"linkedin": "LinkedIn", "naukri": "Naukri", "indeed": "Indeed"}.get(site, site),
+                    source={"linkedin": "LinkedIn", "naukri": "Naukri", "indeed": "Indeed", "glassdoor": "Glassdoor"}.get(site, site),
                     location=_val(r, "location"),
                     description=_val(r, "description"),
                     posted_at=_val(r, "date_posted")[:10],
-                    experience=exp,
+                    experience=exp, stipend=pay,
                     job_type_hint=_val(r, "job_type"),
                     extra={"listing_url": _val(r, "job_url")},
                 ))

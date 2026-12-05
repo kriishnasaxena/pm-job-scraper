@@ -21,6 +21,7 @@ import yaml
 from core.dedupe import dup_key, job_id
 from core.filters import evaluate
 from core.models import IST
+from sources.posts import hr_emails
 
 SOURCE_MODULES = {
     "ats_apis": "sources.ats_apis",
@@ -32,6 +33,7 @@ SOURCE_MODULES = {
     "cutshort": "sources.cutshort",
     "wellfound": "sources.wellfound",
     "posts": "sources.posts",
+    "himalayas": "sources.himalayas",
 }
 
 
@@ -76,7 +78,7 @@ def main():
             j = Job(company=row.get("Company", ""), title=row.get("Role", ""), url=row.get("Apply link", ""),
                     source=row.get("Source", ""), location=row.get("Location", ""),
                     posted_at=row.get("Posted on", ""),
-                    experience=row.get("Exp", ""))
+                    experience=row.get("Exp", ""), stipend=row.get("Stipend", ""))
             if not j.experience:   # Naukri URLs carry experience: ...-3-to-8-years-...
                 import re
                 m = re.search(r"-(\d{1,2})-to-(\d{1,2})-years", j.url)
@@ -126,6 +128,8 @@ def main():
             per_company = Counter()
             for j, jid, dk in candidates:
                 ok, _reason = evaluate(j, cfg)
+                if ok and not j.how_to_apply:       # JDs that say "send your CV to hr@..."
+                    j.how_to_apply = hr_emails(j.description)
                 if ok:
                     rows.append(j.to_row(jid, dk))
                     per_company[j.company] += 1

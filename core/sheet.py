@@ -61,6 +61,10 @@ class SheetStore:
             at = hdr.index("Apply link") + 2          # 1-based, right after Apply link
             ws.insert_cols([["How to apply"]], col=at)
             hdr.insert(at - 1, "How to apply")
+        if "Stipend" not in hdr and "Role" in hdr:
+            at = hdr.index("Role") + 2                # right after Role
+            ws.insert_cols([["Stipend"]], col=at)
+            hdr.insert(at - 1, "Stipend")
         if hdr[: len(COLUMNS)] != COLUMNS:
             ws.update(values=[COLUMNS], range_name="A1")
         return ws
