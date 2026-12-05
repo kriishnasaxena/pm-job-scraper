@@ -11,8 +11,8 @@ _FRESHER_RE = re.compile(
     r"\bfreshers?\b|\b0\s*(?:-|–|to)\s*[12]\s*(?:years?|yrs?)|\b0\s*\+?\s*(?:years?|yrs?)|entry[- ]level|"
     r"new grads?\b|recent grad|graduates? (?:welcome|can apply)|no (?:prior )?experience (?:required|needed)|"
     r"final[- ]year|\b20\d\d (?:batch|graduates|pass[- ]?outs?)\b|campus hir", re.I)
-# Titles that are entry level by definition
-_ENTRY_TITLE_RE = re.compile(r"\b(?:associate|junior|jr\.?|trainee|graduate|fresher|entry[- ]level|apm|intern(?:ship)?)\b", re.I)
+# Titles that are fresher roles by definition ("associate"/"junior"/"APM" often want 1-3 yrs, so they don't count)
+_ENTRY_TITLE_RE = re.compile(r"\b(?:trainee|graduate|fresher|entry[- ]level|intern(?:ship)?)\b", re.I)
 _INTERN_RE = re.compile(r"\bintern(ship)?s?\b|\btrainee\b|\bapprentice", re.I)
 _PPO_RE = re.compile(r"\bppo\b|pre[- ]placement offer", re.I)
 
@@ -137,9 +137,11 @@ def evaluate(job: Job, cfg: dict) -> tuple[bool, str]:
     yrs, top = year_range(job.experience)
     if yrs is None:
         yrs = min_years_required(job.description)
-    if yrs is not None and yrs > cfg.get("max_min_years", 1):
+    # full-time must be open to 0 years; interns may ask for a little
+    limit = cfg.get("max_min_years", 0) if jt == "Full-time (Entry)" else 1
+    if yrs is not None and yrs > limit:
         return False, f"needs {yrs}+ yrs"
-    if top is not None and top > cfg.get("max_max_years", 5):
+    if top is not None and top > cfg.get("max_max_years", 3):
         return False, f"range goes up to {top} yrs"
 
     # Full-time roles must show they're meant for freshers: fresher wording,

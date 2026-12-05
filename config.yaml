@@ -84,8 +84,8 @@ exclude_titles:
   - designer
 
 # Fresher check
-max_min_years: 1              # drop jobs asking for more than this (the low end of "1-3 yrs")
-max_max_years: 5              # drop wide ranges like "1-10 yrs" or "3-8 yrs" (the high end)
+max_min_years: 0              # full-time: drop jobs asking for more than this (the low end of "1-3 yrs")
+max_max_years: 3              # drop wide ranges like "1-10 yrs" or "3-8 yrs" (the high end)
 require_fresher_signal: true  # full-time roles need fresher wording, an entry title
                               # (associate/junior/trainee/APM), or a known low experience number
 fresher_sources: [Internshala]  # sites that only list fresher roles
