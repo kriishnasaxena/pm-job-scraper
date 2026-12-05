@@ -130,6 +130,11 @@ class SheetStore:
                  "values": [[u["ats"], u["status"], now, u.get("matching", "")]]} for u in updates]
         self.companies.batch_update(data, value_input_option="RAW")
 
+    def add_companies(self, rows: list[list]):
+        """rows: [[company, slug, ats, status]] found automatically from career-page links."""
+        if rows:
+            self.companies.append_rows([r + ["", ""] for r in rows], value_input_option="RAW")
+
     # ---------- health ----------
     def log_health(self, rows: list[list]):
         if rows:
@@ -177,6 +182,10 @@ class LocalStore:
     def update_companies(self, updates):
         with open(os.path.join(self.out_dir, "company_updates.json"), "w") as f:
             json.dump(updates, f, indent=1)
+
+    def add_companies(self, rows):
+        with open(os.path.join(self.out_dir, "companies_found.csv"), "a", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerows(rows)
 
     def log_health(self, rows):
         with open(os.path.join(self.out_dir, "health.csv"), "a", newline="") as f:

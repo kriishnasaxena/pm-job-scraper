@@ -26,12 +26,16 @@ SITES = {
                 "OR site:turbohire.co)", "Career portal"),
     "boards": ("(site:iimjobs.com OR site:hirist.com OR site:foundit.in OR site:workable.com "
                "OR site:recruitee.com)", "Job board"),
+    # company career pages; each company found here is added to the Companies tab
+    "ats": ("(site:boards.greenhouse.io OR site:job-boards.greenhouse.io OR site:jobs.lever.co "
+            "OR site:jobs.ashbyhq.com)", "Career page"),
     # any page asking you to mail HR
     "email": ('("send your resume to" OR "share your cv at" OR "mail your resume" OR "email your cv")', "Email opening"),
 }
 PORTAL_HOSTS = ("keka.com", "darwinbox.in", "zohorecruit.in", "freshteam.com", "turbohire.co",
-                "workable.com", "recruitee.com", "iimjobs.com", "hirist.com", "foundit.in")
-_NO_HIRING_WORDS = ("portals", "boards", "email")
+                "workable.com", "recruitee.com", "iimjobs.com", "hirist.com", "foundit.in",
+                "greenhouse.io", "lever.co", "ashbyhq.com")
+_NO_HIRING_WORDS = ("portals", "boards", "email", "ats")
 HIRING_WORDS = '("hiring" OR "looking for" OR "applications open" OR "opening" OR "apply")'
 
 _HIRING_RE = re.compile(
@@ -138,7 +142,10 @@ def to_job(hit: dict, label: str, cfg: dict) -> Job | None:
              None) or _COMPANY_RE.search(text)
     poster = hit.get("author") or author(hit.get("title", ""), hit.get("link", ""))
     company = m.group(1).strip(" &") if m else (f"Post by {poster}" if poster else "")
-    if portal and host != portal and not host.startswith("www."):   # acme.keka.com -> Acme
+    from sources.ats_apis import ats_slug, company_from_slug
+    if ats_slug(hit["link"]):                                       # jobs.lever.co/acme -> Acme
+        company = company_from_slug(ats_slug(hit["link"])[1])
+    elif portal and host != portal and not host.startswith("www."):   # acme.keka.com -> Acme
         company = host.split(".")[0].replace("-", " ").title()
     return Job(company=company, title=title, url=hit["link"], source=label, location=location,
                description=text, posted_at=hit.get("date", ""), apply_link=link,
